@@ -1,0 +1,18 @@
+{
+  "questionId": "9876",
+  "questionFrontendId": "101",
+  "titleSlug": "sum-demo",
+  "title": "Sum Demo",
+  "translatedTitle": "样例求和",
+  "translatedContent": "<p>请计算数组之和。</p><pre>输入：[2,3]\n输出：5</pre><pre>输入：[]\n输出：0</pre>",
+  "difficulty": "Easy",
+  "isPaidOnly": false,
+  "topicTags": [{"translatedName": "数组"}],
+  "hints": ["<p>从零开始。</p>"],
+  "metaData": "{\"name\":\"sumArray\",\"params\":[{\"name\":\"nums\",\"type\":\"integer[]\"}],\"return\":{\"type\":\"integer\"}}",
+  "exampleTestcases": "[2,3]\n[]",
+  "codeSnippets": [
+    {"langSlug":"python3","code":"class Solution:\n    def sumArray(self, nums: List[int]) -> int:\n        return sum(nums)"},
+    {"langSlug":"java","code":"class Solution {\n    public int sumArray(int[] nums) {\n        return Arrays.stream(nums).sum();\n    }\n}"}
+  ]
+}

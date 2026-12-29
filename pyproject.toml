@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "leetcode-cn-cli"
+version = "0.2.0"
+description = "力扣中国站命令行工具"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/iheshichao/leetcode-cli"
+Issues = "https://github.com/iheshichao/leetcode-cli/issues"
+
+[project.scripts]
+lc = "leetcode_cli.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
