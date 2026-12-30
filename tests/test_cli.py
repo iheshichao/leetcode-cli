@@ -1,8 +1,10 @@
 import getpass
+import hashlib
 import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -403,6 +405,65 @@ class CommandTests(unittest.TestCase):
         with patch.object(account, "POLL_ATTEMPTS", 1):
             self.assertIn("lc check run_1", invoke("check", "run_1", code=1)["error"])
         self.assertFalse(invoke("check", "123", code=3)["passed"])
+
+    def test_recheck_keeps_original_trial_source_and_verdict(self):
+        source = self.initialize()
+        local = invoke("test", "101")
+        self.assertEqual(local["cases"][0]["args"], [[2, 3]])
+        context = {
+            "id": "101",
+            "slug": "sum-demo",
+            "lang": "python3",
+            "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "kind": "test",
+        }
+        self.assertEqual(local["context"], context)
+        self.login()
+        self.http.reset_mock()
+        done = {"state": "SUCCESS", "status_code": 10}
+        self.http.side_effect = [
+            {"interpret_id": "opaque"},
+            {"state": "PENDING"},
+            {**done, "compare_result": "01"},
+            done,
+        ]
+        with patch.object(account, "POLL_ATTEMPTS", 1):
+            self.assertIn("lc check opaque", invoke("run", "101", code=1)["error"])
+        source.write_text("# newer version")
+        self.assertIn("不符", invoke("check", "opaque", "--kind", "submit", code=1)["error"])
+        checked = invoke("check", "opaque", code=3)
+        self.assertFalse(checked["passed"])
+        self.assertEqual(checked["context"], {**context, "kind": "run"})
+        self.assertIsNone(invoke("check", "opaque")["passed"])
+        self.assertEqual(sum(len(call.args) > 1 for call in self.http.call_args_list), 1)
+
+    def test_recheck_submission_and_legacy_task(self):
+        self.initialize()
+        self.login()
+        done = {"state": "SUCCESS", "status_code": 10}
+        self.http.side_effect = [
+            {"submission_id": 123},
+            done,
+            done,
+            {**done, "compare_result": "01"},
+            done,
+            done,
+        ]
+        submitted = invoke("submit", "101", "--yes")
+        self.assertEqual(submitted["context"]["kind"], "submit")
+        self.assertEqual(invoke("check", "123"), submitted)
+        self.assertFalse(invoke("check", "legacy", code=3)["passed"])
+        self.assertIsNone(invoke("check", "legacy")["passed"])
+        self.assertTrue(invoke("check", "legacy", "--kind", "submit")["passed"])
+
+    def test_task_storage_failure_retains_task_id_without_reupload(self):
+        self.initialize()
+        self.login()
+        self.http.reset_mock()
+        self.http.side_effect = [{"interpret_id": "opaque"}]
+        with patch.object(account, "save_task", side_effect=sqlite3.OperationalError()):
+            self.assertIn("lc check opaque --kind run", invoke("run", "101", code=1)["error"])
+        self.http.assert_called_once()
 
     def test_local_index_retains_metadata_and_user_cases(self):
         source = self.initialize()

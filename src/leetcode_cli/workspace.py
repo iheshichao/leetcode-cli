@@ -1,5 +1,6 @@
 """管理本地解答、题号映射和可编辑的样例。"""
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -10,6 +11,38 @@ from .transport import CliError
 
 INDEX = ".lc.sqlite3"
 SOURCES = {"python3": "solution.py", "java": "Solution.java"}
+
+
+def execution_context(problem, lang, kind, code):
+    """标记实际运行的源码版本，供复查和本地记录核对。"""
+    return {
+        "id": problem["id"],
+        "slug": problem["slug"],
+        "lang": lang,
+        "kind": kind,
+        "source_sha256": hashlib.sha256(code.encode("utf-8")).hexdigest(),
+    }
+
+
+def save_task(root, task, context):
+    with closing(sqlite3.connect(root / INDEX)) as db, db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS tasks (task TEXT PRIMARY KEY, context TEXT NOT NULL)"
+        )
+        db.execute("INSERT INTO tasks VALUES (?, ?)", (task, json.dumps(context)))
+
+
+def task_context(root, task):
+    index = root / INDEX
+    if not index.is_file():
+        return None
+    with closing(sqlite3.connect(index.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tasks'"
+        ).fetchone():
+            return None
+        row = db.execute("SELECT context FROM tasks WHERE task = ?", (task,)).fetchone()
+    return json.loads(row[0]) if row else None
 
 
 def language(value):

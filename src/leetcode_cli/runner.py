@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .transport import CliError
-from .workspace import load_cases
+from .workspace import execution_context, load_cases
 
 LOCAL_TIMEOUT = 15
 ERROR_TAIL = 2000
@@ -133,9 +133,11 @@ def test_solution(problem, lang, source):
         raise CliError("仅支持普通 Solution 方法，设计类题目请用 lc run。")
     if any(len(c["args"]) != len(params) for c in cases):
         raise CliError("样例参数数量与方法签名不一致，请检查 cases.json。")
-    source = source.resolve()
+    code = source.read_text(encoding="utf-8")
     with TemporaryDirectory(prefix="lc-test-") as temp:
         folder = Path(temp)
+        source = folder / source.name
+        source.write_text(code, encoding="utf-8")
         if lang == "java":
             raw = java_answers(folder, source, method, params, cases)
         else:
@@ -149,8 +151,8 @@ def test_solution(problem, lang, source):
         raise CliError("本地解答返回的结果数量不正确。")
     results = []
     for case, answer in zip(cases, answers):
-        result = {"actual": answer, "passed": None}
+        result = {"args": case["args"], "actual": answer, "passed": None}
         if "expected" in case:
             result.update(expected=case["expected"], passed=matches(answer, case["expected"]))
         results.append(result)
-    return {"cases": results}
+    return {"cases": results, "context": execution_context(problem, lang, "test", code)}
