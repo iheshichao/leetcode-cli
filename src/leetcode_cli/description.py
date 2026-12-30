@@ -11,6 +11,8 @@ EXAMPLES = """直接说想做什么，例如
   lc 随机来一道简单的数组题
   lc 找 5 道中等难度的动态规划题
   lc 从热题100里随机抽一道
+  lc 浏览器登录
+  lc 刷新Cookie
   lc 查看我的刷题进度
   lc 题单
 
@@ -57,6 +59,9 @@ ALIASES = {
     "做题统计": "stats",
     "我刷了多少题": "stats",
     "登录": "login",
+    "登陆": "login",
+    "刷新登录": "refresh",
+    "刷新登陆": "refresh",
     "退出登录": "logout",
     "检查连接": "doctor",
 }
@@ -126,6 +131,10 @@ def translate(words):
         return ["search", m[1]]
     text = re.sub(r"\s+", "", raw)
     name = text.removeprefix("我的")
+    if name in ("浏览器登录", "浏览器登陆"):
+        return ["login", "--browser"]
+    if name.lower() == "刷新cookie":
+        return ["refresh"]
     if name in ALIASES:
         return [ALIASES[name]]
     if name in ("题单", "题单列表", "学习计划", "有哪些题单"):
@@ -151,7 +160,9 @@ def translate(words):
     if args := practice(text):
         return args
     if not text or re.search(
-        r"提交|上传|运行|登录|密码|执行|测试|初始化|删除|生成|随机|推荐|打开", text
+        r"提交|上传|运行|登[录陆]|刷新|密码|执行|测试|初始化|删除|生成|随机|推荐|打开|cookie",
+        text,
+        re.IGNORECASE,
     ):
         raise CliError("没能确定要执行的操作。输入 lc 看示例，按题名查找可用「lc 搜索 题名」。", 2)
     return ["search", raw]

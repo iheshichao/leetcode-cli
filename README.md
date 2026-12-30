@@ -11,12 +11,12 @@ $ lc 预览 随机来一道简单的数组题
 
 ## 快速开始
 
-需要 Python 3.11 或更高版本。运行时仅依赖 Python 标准库。若要在本地测试 Java 解答，还需将 `javac` 和 `java` 加入 PATH，项目已用 JDK 21 验证。
+需要 Python 3.11 或更高版本。基础命令仅依赖 Python 标准库，[浏览器登录](#浏览器登录)另需安装可选依赖。若要在本地测试 Java 解答，还需将 `javac` 和 `java` 加入 PATH，项目已用 JDK 21 验证。
 
 在 macOS 或 Linux 上获取当前开发版，进入项目目录就能试用。以下两条 `./lc` 命令不访问力扣，也不需要登录。
 
 ```bash
-git clone --branch feature/leetcode-cli https://github.com/iheshichao/leetcode-cli.git
+git clone --branch feature/browser-login https://github.com/iheshichao/leetcode-cli.git
 cd leetcode-cli
 ./lc
 ./lc 题单
@@ -124,8 +124,34 @@ language = "python3"
 
 ## 账号与在线判题
 
+### 浏览器登录
+
+在项目根目录使用上面创建的虚拟环境。首次安装浏览器支持后，执行以下登录命令。
+
 ```bash
-./lc login
+. .venv/bin/activate
+python -m pip install '.[browser]'
+lc login --browser
+lc whoami
+```
+
+在新窗口中手动登录力扣中国站。命令会等待 5 分钟，检测到 Cookie 后向力扣确认登录状态，成功后自动关闭窗口并保存会话。访客 Cookie 不会覆盖旧会话。关闭窗口、取消、超时或验证失败都会保留原文件。
+
+浏览器模式使用 Playwright 创建独立的临时窗口，不读取日常浏览器的个人资料。优先使用 Playwright 已安装的 Chromium，否则调用本机 Chrome。若没有可用浏览器，可执行 `python -m playwright install chromium`。中文命令为 `lc 浏览器登录`。
+
+### 手动刷新
+
+| 场景 | 命令 | 操作 |
+| --- | --- | --- |
+| 希望重新登录并自动更新 | `lc refresh --browser` | 等同于 `lc login --browser`，在新窗口登录 |
+| 已在日常浏览器登录 | `lc refresh` 或 `lc 刷新Cookie` | 在终端出现隐藏输入提示后，粘贴本人力扣中国站的单行 Cookie，支持带 `Cookie:` 前缀 |
+| 分别输入两项凭据 | `lc login` | 依次隐藏输入 `LEETCODE_SESSION` 和 `csrftoken`，也支持环境变量 `LEETCODE_SESSION` 和 `LEETCODE_CSRFTOKEN` |
+
+手动输入无需安装 Playwright。只取 `LEETCODE_SESSION` 与 `csrftoken`，通过账号校验后替换配置目录的 `session.json`。文件以明文保存，在 macOS/Linux 上权限为 `0600`。不要把 Cookie 写入命令参数、聊天、日志或仓库。`lc logout` 只移除 CLI 的本地会话。
+
+### 查看记录与判题
+
+```bash
 ./lc whoami
 ./lc stats
 ./lc history --limit 10
@@ -135,7 +161,6 @@ language = "python3"
 ./lc logout
 ```
 
-- `login` 在终端隐藏输入，请依次输入本人已登录中国站会话的 `LEETCODE_SESSION` 和 `csrftoken` 值。非交互环境可通过 `LEETCODE_SESSION` 与 `LEETCODE_CSRFTOKEN` 提供。验证通过后以明文写入配置目录的 `session.json`，在 macOS/Linux 上文件权限为 `0600`。请勿分享、提交或记录凭据。`logout` 仅移除本地文件。
 - `history` 支持 `--page`、`--limit` 和上一页返回的 `--last-key`。会话过期时重新登录。
 - `run` 上传解答和本地样例试运行，可用 `--input` 指定每个参数占一行的力扣输入文件。`submit` 会正式提交源文件，在终端确认后执行。非交互或 JSON 模式必须加 `--yes`。
 - 仅轮询判题状态，不自动重发代码。等待超时后执行 `./lc check <任务ID>`。未取得任务 ID 时先查看提交记录，避免重复提交。
@@ -153,7 +178,7 @@ language = "python3"
 
 ## 接口与验证
 
-这是非官方客户端。请在获得授权的范围内使用，遵守[力扣服务条款](https://leetcode.cn/terms/)。站点可能调整接口。当前测试用模拟响应验证网络逻辑，真实站点的会话、查询和判题仍待联调。
+这是非官方客户端。请在获得授权的范围内使用，遵守[力扣服务条款](https://leetcode.cn/terms/)。站点可能调整接口。自动化测试使用模拟响应。浏览器登录、身份验证、进度及提交历史已在中国站手动验证，在线判题仍待联调。
 
 | 项目 | 取值及用途 |
 | --- | --- |

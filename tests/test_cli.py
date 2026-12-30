@@ -1,3 +1,4 @@
+import getpass
 import io
 import json
 import os
@@ -8,13 +9,13 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from leetcode_cli import account
+from leetcode_cli import account, browser
 from leetcode_cli.cli import main
-from leetcode_cli.transport import CliError, NoRedirect, Transport, home
+from leetcode_cli.transport import CliError, NoRedirect, Transport, home, read_session
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).parent / "fixtures" / "question.json"
@@ -266,6 +267,102 @@ class CommandTests(unittest.TestCase):
         self.responses({"userStatus": {"isSignedIn": False}})
         invoke("login", code=1)
         self.assertFalse(session.exists())
+
+    def test_refresh_replaces_only_verified_credentials_and_does_not_echo_input(self):
+        self.login()
+        self.responses(self.user)
+        raw = "Cookie: other=ignored; csrftoken=test-csrf; LEETCODE_SESSION=test-value=="
+        with (
+            patch("sys.stdin.isatty", return_value=True),
+            patch("getpass.getpass", return_value=raw),
+        ):
+            result = invoke("refresh")
+        self.assertEqual(result, {"username": "tester", "slug": "demo", "premium": False})
+        self.assertEqual(read_session(), {"session": "test-value==", "csrf": "test-csrf"})
+        if os.name == "posix":
+            self.assertEqual((home() / "session.json").stat().st_mode & 0o777, 0o600)
+
+    def test_failed_refresh_preserves_the_previous_session(self):
+        self.login()
+        previous = read_session()
+        with patch("sys.stdin.isatty", return_value=True):
+            for raw in (
+                "LEETCODE_SESSION=private",
+                "LEETCODE_SESSION=private; csrftoken=one; csrftoken=two",
+                "LEETCODE_SESSION=private; csrftoken=one\nHeader: abc",
+            ):
+                self.http.reset_mock()
+                with patch("getpass.getpass", return_value=raw):
+                    self.assertNotIn("private", invoke("refresh", code=1)["error"])
+                self.http.assert_not_called()
+            with patch("getpass.getpass", return_value="LEETCODE_SESSION=private; csrftoken=one"):
+                self.responses({"userStatus": {"isSignedIn": False}})
+                self.assertNotIn("private", invoke("refresh", code=1)["error"])
+                self.http.side_effect = CliError("连接失败")
+                self.assertIn("连接失败", invoke("refresh", code=1)["error"])
+            with patch("getpass.getpass", side_effect=getpass.GetPassWarning):
+                self.assertIn("隐藏", invoke("refresh", code=1)["error"])
+            with patch("getpass.getpass", side_effect=KeyboardInterrupt):
+                invoke("refresh", code=130)
+        self.assertEqual(read_session(), previous)
+
+    def test_refresh_rejects_noninteractive_and_inline_input(self):
+        with patch("sys.stdin.isatty", return_value=False):
+            self.assertIn("交互终端", invoke("refresh", code=1)["error"])
+        for cmd in ("login", "refresh"):
+            self.assertNotIn("private", invoke(cmd, "private", code=2)["error"])
+        self.http.assert_not_called()
+
+    def test_browser_rechecks_unchanged_guest_session_after_interval(self):
+        context = Mock()
+        context.pages = [Mock()]
+        context.cookies.return_value = [
+            {"name": "csrftoken", "domain": ".leetcode.cn", "value": "test-csrf"},
+            {"name": "LEETCODE_SESSION", "domain": "leetcode.cn", "value": "test-session"},
+        ]
+        self.responses({"userStatus": {"isSignedIn": False}}, self.user)
+        with patch("time.sleep"), patch.object(browser, "RECHECK_INTERVAL", 0):
+            _, user = browser.wait_for_login(context)
+        self.assertEqual(user["username"], "tester")
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_browser_login_waits_out_guest_cookies_and_only_saves_site_credentials(self):
+        context = Mock()
+        context.pages = [Mock()]
+        csrf = {"name": "csrftoken", "value": "test-csrf", "domain": "leetcode.cn"}
+        guest = {"name": "LEETCODE_SESSION", "value": "guest", "domain": ".leetcode.cn"}
+        actual = {**guest, "value": "test-value"}
+        context.cookies.side_effect = [
+            [csrf, {**actual, "domain": "notleetcode.cn"}],
+            [csrf, guest],
+            [csrf, guest],
+            [csrf, actual, {**csrf, "name": "other"}],
+        ]
+        self.responses({"userStatus": {"isSignedIn": False}}, self.user)
+        with (
+            patch(
+                "leetcode_cli.cli.browser_login",
+                side_effect=lambda: browser.wait_for_login(context),
+            ),
+            patch("time.sleep"),
+        ):
+            self.assertEqual(invoke("login", "--browser")["username"], "tester")
+        context.cookies.assert_called_with("https://leetcode.cn/graphql/")
+        self.assertEqual(self.http.call_count, 2)
+        self.assertEqual(read_session(), {"session": "test-value", "csrf": "test-csrf"})
+
+    def test_browser_refresh_cancellation_and_timeout_do_not_overwrite(self):
+        self.login()
+        previous = read_session()
+        context = Mock()
+        context.pages = []
+        with patch(
+            "leetcode_cli.cli.browser_login", side_effect=lambda: browser.wait_for_login(context)
+        ):
+            self.assertIn("关闭", invoke("refresh", "--browser", code=1)["error"])
+            with patch.object(browser, "LOGIN_TIMEOUT", 0):
+                self.assertIn("超时", invoke("login", "--browser", code=1)["error"])
+        self.assertEqual(read_session(), previous)
 
     def test_submit_requires_confirmation_then_polls(self):
         self.initialize()

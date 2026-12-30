@@ -23,15 +23,22 @@ POLL_INTERVAL = 1
 ACCEPTED = 10
 
 
-def whoami(http):
+def current_user(http):
     user = http.query(USER)["userStatus"]
-    if not user or not user.get("isSignedIn"):
-        raise CliError("登录失效，请执行 lc login。")
+    if not user or user.get("isSignedIn") is not True:
+        return None
     return {
         "username": user["username"],
         "slug": user["userSlug"],
         "premium": user.get("isPremium"),
     }
+
+
+def whoami(http):
+    user = current_user(http)
+    if user is None:
+        raise CliError("登录失效，请执行 lc login 或 lc refresh。")
+    return user
 
 
 def stats(http):

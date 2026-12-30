@@ -54,6 +54,10 @@ class DescriptionTests(unittest.TestCase):
             ("从 热题100 里随机抽一道", ["plan", "random", "hot100"]),
             ("面试经典 150 题", ["plan", "show", "interview150"]),
             ("看看我的刷题进度", ["stats"]),
+            ("浏览器登录", ["login", "--browser"]),
+            ("浏览器登陆", ["login", "--browser"]),
+            ("刷新 Cookie", ["refresh"]),
+            ("刷新登录", ["refresh"]),
             ("最近十条提交记录", ["history", "--limit", "10"]),
             ("生成第 1 题的 Java 模板", ["init", "1", "--lang", "java"]),
             ("用 Python 本地测试第1题", ["test", "1", "--lang", "python"]),
@@ -69,6 +73,8 @@ class DescriptionTests(unittest.TestCase):
             )
             self.assertEqual(self.cli("预览 提交第1题"), {"command": "lc submit 1"})
             self.assertEqual(self.cli("预览", "退出登录"), {"command": "lc logout"})
+            self.assertEqual(self.cli("预览", "浏览器登录"), {"command": "lc login --browser"})
+            self.assertEqual(self.cli("预览", "刷新cookie"), {"command": "lc refresh"})
             self.cli("预览", code=2)
             dispatch.assert_not_called()
 
@@ -89,6 +95,9 @@ class DescriptionTests(unittest.TestCase):
             ("不要提交第1题",),
             ("随机来五道简单题",),
             ("登录", "密码"),
+            ("刷新Cookie", "样例"),
+            ("LEETCODE_SESSION=dummy",),
+            ("预览", "csrftoken=dummy"),
             ("运行我的代码",),
         ):
             with self.subTest(args=args):

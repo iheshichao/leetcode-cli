@@ -10,6 +10,9 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+browser = ["playwright>=1.50,<2"]
+
 [project.urls]
 Repository = "https://github.com/iheshichao/leetcode-cli"
 Issues = "https://github.com/iheshichao/leetcode-cli/issues"

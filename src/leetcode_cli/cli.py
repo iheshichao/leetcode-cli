@@ -3,6 +3,7 @@
 import argparse
 import json
 import random
+import re
 import shlex
 import sqlite3
 import sys
@@ -10,15 +11,17 @@ import webbrowser
 from pathlib import Path
 
 from . import account
-from .catalog import Catalog, PLANS, describe
+from .browser import browser_login
+from .catalog import PLANS, Catalog, describe
 from .description import EXAMPLES, translate
 from .output import render
 from .runner import test_solution
 from .transport import (
-    CliError,
     SITE,
+    CliError,
     Transport,
     home,
+    prompt_cookie,
     prompt_session,
     read_session,
     save_session,
@@ -79,9 +82,14 @@ def parser():
         if name == "run":
             cmd.add_argument("--input", type=Path, help="力扣格式输入文件，默认使用本地样例")
     for name, description in (
+        ("login", "输入两项凭据或打开浏览器登录"),
+        ("refresh", "粘贴 Cookie 刷新会话，或用浏览器重新登录"),
+    ):
+        cmd = commands.add_parser(name, help=description, description=description)
+        cmd.add_argument("--browser", action="store_true", help="打开独立浏览器，登录后自动同步")
+    for name, description in (
         ("daily", "查看每日一题"),
         ("doctor", "匿名检查在线查询接口"),
-        ("login", "验证并保存会话"),
         ("logout", "清除本地会话"),
         ("whoami", "查看当前用户"),
         ("stats", "查看做题统计"),
@@ -171,9 +179,14 @@ def dispatch(args):
     if command == "logout":
         (home() / "session.json").unlink(missing_ok=True)
         return {"message": "已清除本地会话。"}
-    if command == "login":
-        session = prompt_session()
-        user = account.whoami(Transport(session))
+    if command in ("login", "refresh"):
+        if args.browser:
+            if not args.json and sys.stderr.isatty():
+                print("请在新窗口登录力扣中国站，登录完成后将自动同步。", file=sys.stderr)
+            session, user = browser_login()
+        else:
+            session = prompt_cookie() if command == "refresh" else prompt_session()
+            user = account.whoami(Transport(session))
         save_session(session)
         return user
     if command in ("whoami", "stats", "history", "check"):
@@ -190,6 +203,8 @@ def dispatch(args):
 def execute(argv, as_json):
     if not argv or argv == ["帮助"]:
         return {"message": EXAMPLES}
+    if re.search(r"(?:LEETCODE_SESSION|csrftoken)\s*=", " ".join(argv), re.IGNORECASE):
+        raise CliError("请执行 lc refresh 后再粘贴 Cookie，请勿把凭据放在命令行。", 2)
     root = parser()
     preview = argv[0].startswith("预览")
     if preview:
@@ -200,7 +215,14 @@ def execute(argv, as_json):
             raise CliError("请输入要预览的描述，例如 lc 预览 今天刷什么。", 2)
     if not argv[0].startswith("-") and argv[0] not in root.command_names:
         argv = translate(argv)
-    args = root.parse_args((["--json"] if as_json else []) + argv)
+    try:
+        args = root.parse_args((["--json"] if as_json else []) + argv)
+    except CliError:
+        if argv[0] in ("login", "refresh"):
+            raise CliError(
+                "登录和刷新仅支持 --browser、--json，请勿把凭据放在命令行。", 2
+            ) from None
+        raise
     if preview:
         return {"command": shlex.join(["lc", *argv])}
     return dispatch(args)

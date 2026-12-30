@@ -7,6 +7,7 @@ import re
 import sys
 import tempfile
 import tomllib
+import warnings
 from http.client import HTTPException
 from pathlib import Path
 from urllib import error, request
@@ -58,17 +59,55 @@ def read_session():
         raise CliError("凭据文件损坏，请重新执行 lc login。") from None
 
 
+def hidden_input(prompt):
+    if not sys.stdin.isatty():
+        raise CliError("请在交互终端输入凭据，或通过环境变量执行 lc login。")
+    with warnings.catch_warnings():
+        # getpass 在无法关闭回显时会退回明文输入，此时直接终止。
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt).strip()
+        except getpass.GetPassWarning:
+            raise CliError("当前终端无法隐藏输入，请更换终端。") from None
+
+
 def prompt_session():
     def secret(name):
         if value := os.environ.get(name):
             return value
-        if not sys.stdin.isatty():
-            raise CliError(f"缺少 {name}，请在交互终端登录或设置环境变量。")
-        return getpass.getpass(f"请输入 {name} 的值（输入隐藏）: ").strip()
+        return hidden_input(f"请输入 {name} 的值（输入隐藏）: ")
 
     return validate_session(
         {"session": secret("LEETCODE_SESSION"), "csrf": secret("LEETCODE_CSRFTOKEN")}
     )
+
+
+def session_from_cookies(pairs):
+    """只保留力扣认证需要的两个字段。浏览器登录过程中可能尚未集齐。"""
+    fields = {"LEETCODE_SESSION": "session", "csrftoken": "csrf"}
+    session = {}
+    for name, value in pairs:
+        key = fields.get(name)
+        if not key:
+            continue
+        if key in session and session[key] != value:
+            raise CliError("存在冲突的同名 Cookie，请重新登录力扣中国站。")
+        session[key] = value
+    if not all(session.get(key) for key in fields.values()):
+        return None
+    return validate_session(session)
+
+
+def prompt_cookie():
+    raw = hidden_input("请粘贴本人力扣中国站的单行 Cookie（输入隐藏）: ")
+    raw = re.sub(r"^cookie\s*:\s*", "", raw, flags=re.IGNORECASE)
+    if "\n" in raw or "\r" in raw:
+        raise CliError("只接受单行 Cookie。")
+    pairs = (item.strip().partition("=") for item in raw.split(";"))
+    session = session_from_cookies((name, value) for name, sep, value in pairs if sep)
+    if not session:
+        raise CliError("Cookie 缺少 LEETCODE_SESSION 或 csrftoken，请检查后重新执行 lc refresh。")
+    return session
 
 
 def save_session(session):
