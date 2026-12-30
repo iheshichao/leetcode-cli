@@ -93,6 +93,32 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(), full)
         self.http.assert_not_called()
 
+    def test_discussion_preserves_completed_and_review_states_until_redo(self):
+        self.start()
+        self.http.side_effect = [{"submission_id": 501}, {"state": "SUCCESS", "status_code": 10}]
+        self.result("submit", invoke("submit", "101", "--yes"))
+        for state in ("已通过", "待复习"):
+            if state == "待复习":
+                self.note("add", "101", "复盘", "--review", data="稍后重做")
+            for stage in ("方案", "纠错"):
+                with self.subTest(state=state, stage=stage):
+                    self.note("add", "101", stage, data=f"补充{stage}")
+                    self.assertIn(f"学习状态：{state}", self.summary())
+                    self.assertEqual(self.note("list", "--unfinished"), "")
+        self.assertIn("最终方案：补充方案", self.summary())
+        self.assertIn("易错点：补充纠错", self.summary())
+        self.assertIn("本轮提交：通过", self.summary())
+        self.note("redo", "101")
+        self.assertIn("学习状态：已读题", self.summary())
+        self.assertIn("101", self.note("list", "--unfinished"))
+
+    def test_discussing_a_mistake_does_not_start_testing(self):
+        self.note("start", data=self.header)
+        self.note("add", "101", "思路", data="取第一个数")
+        self.note("add", "101", "纠错", data="还要加上后面的数")
+        self.assertIn("学习状态：思考中", self.summary())
+        self.assertIn("易错点：还要加上后面的数", self.summary())
+
     def test_legacy_and_special_ids_preserve_edits(self):
         self.path.parent.mkdir(parents=True)
         text = "# 101. 样例求和\n\n[力扣原题](https://leetcode.cn/problems/sum-demo/)\n\n## 思路\n手写备注"
