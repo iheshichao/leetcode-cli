@@ -1,0 +1,4 @@
+interface:
+  display_name: "力扣刷题助手"
+  short_description: "按题号续做、重练和回看解题笔记，结合本地与力扣进度选题、测试和复盘"
+  default_prompt: "用 $leetcode-skill 先查第 15 题的本地笔记，接着上次的进度给我一个提示。"

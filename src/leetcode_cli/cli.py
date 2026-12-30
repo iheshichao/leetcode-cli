@@ -27,7 +27,7 @@ from .transport import (
     save_session,
     settings,
 )
-from .workspace import initialize, language, locate, run_input
+from .workspace import initialize, language, locate, run_input, task_context
 
 
 class Parser(argparse.ArgumentParser):
@@ -103,7 +103,9 @@ def parser():
     history = commands.add_parser("history", help="查看个人提交记录")
     pagination(history)
     history.add_argument("--last-key", help="上一页返回的游标")
-    commands.add_parser("check", help="继续查询在线判题结果").add_argument("task")
+    check = commands.add_parser("check", help="继续查询在线判题结果")
+    check.add_argument("task")
+    check.add_argument("--kind", choices=("run", "submit"), help="指定无本地记录的任务类型")
     root.command_names = commands.choices.keys()
     return root
 
@@ -158,14 +160,14 @@ def local_command(args):
         raise CliError("源文件为空。")
     if args.command == "run":
         inputs = args.input.read_text(encoding="utf-8") if args.input else run_input(source)
-        return account.judge(http, problem, lang, code, inputs)
+        return account.judge(http, root, problem, lang, code, inputs)
     if not args.yes:
         prompt = f"确认提交 {source} 到力扣第 {problem['id']} 题？[y/N] "
         if args.json or not sys.stdin.isatty():
             raise CliError("正式提交需要明确确认，请加 --yes。", 2)
         if input(prompt).strip().lower() not in ("y", "yes"):
             raise CliError("已取消提交。")
-    return account.judge(http, problem, lang, code)
+    return account.judge(http, root, problem, lang, code)
 
 
 def client():
@@ -194,7 +196,9 @@ def dispatch(args):
         if command == "history":
             return account.history(http, args.limit, (args.page - 1) * args.limit, args.last_key)
         if command == "check":
-            return account.check(http, args.task)
+            root = Path(settings().get("workspace", "solutions")).expanduser()
+            running = None if args.kind is None else args.kind == "run"
+            return account.check(http, args.task, running, context=task_context(root, args.task))
         return account.stats(http) if command == "stats" else account.whoami(http)
     anonymous = command == "doctor" or (command == "plan" and args.action == "list")
     return query_command(args, Catalog(Transport() if anonymous else client()))

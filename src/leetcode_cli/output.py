@@ -89,6 +89,8 @@ def lines(data):
             yield f"下一页游标  {data['last_key']}"
     else:
         for key, value in data.items():
+            if key == "context":
+                continue
             text = VERDICT[value] if key == "passed" else show_value(value)
             yield f"{LABELS.get(key, key)}  {text}"
 

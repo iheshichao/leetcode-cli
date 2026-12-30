@@ -1,9 +1,11 @@
 """登录态查询与判题。仅显式 run / submit 发送源代码。"""
 
 import re
+import sqlite3
 import time
 
 from .transport import CliError
+from .workspace import execution_context, save_task
 
 USER = "query globalData { userStatus { isSignedIn username userSlug isPremium } }"
 STATS = """query progress($slug: String!) {
@@ -67,11 +69,17 @@ def history(http, limit, offset, last_key):
 
 
 def report(task, data, running):
-    is_run = running or "correct_answer" in data or "code_answer" in data
+    if running is None and any(
+        k in data for k in ("correct_answer", "code_answer", "compare_result")
+    ):
+        running = True
     if not isinstance(data.get("status_code"), int):
         raise CliError(f"判题结果缺少有效状态码，请用 lc check {task} 复查。")
     passed = data["status_code"] == ACCEPTED and data.get("run_success") is not False
-    if is_run and passed:
+    if running is None and passed:
+        # 旧任务缺少类型时，状态码 10 也可能只是样例运行完成。
+        passed = None
+    elif running and passed:
         passed = data.get("correct_answer")
         if passed is None and data.get("compare_result"):
             passed = set(data["compare_result"]) == {"1"}
@@ -95,9 +103,16 @@ def report(task, data, running):
     return result
 
 
-def check(http, task, running=False):
+def check(http, task, running=None, *, context=None):
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", task):
         raise CliError("判题任务 ID 无效。")
+    if context is not None:
+        original_run = context["kind"] == "run"
+        if context["kind"] not in ("run", "submit") or (
+            running is not None and running != original_run
+        ):
+            raise CliError("判题类型与本地任务记录不符。")
+        running = original_run
     for attempt in range(POLL_ATTEMPTS):
         if attempt:
             time.sleep(POLL_INTERVAL)
@@ -106,13 +121,16 @@ def check(http, task, running=False):
         except CliError as exc:
             raise CliError(f"{exc} 可用 lc check {task} 继续查询。") from None
         if data.get("state") == "SUCCESS":
-            return report(task, data, running)
+            result = report(task, data, running)
+            if context is not None:
+                result["context"] = context
+            return result
         if data.get("state") not in ("PENDING", "STARTED"):
             raise CliError(f"任务 {task} 的判题状态异常，请在站点查看。")
     raise CliError(f"等待判题超时，请用 lc check {task} 继续查询，无需再次提交。")
 
 
-def judge(http, problem, lang, code, inputs=None):
+def judge(http, root, problem, lang, code, inputs=None):
     running = inputs is not None
     slug = problem["slug"]
     ref = f"/problems/{slug}/"
@@ -127,6 +145,15 @@ def judge(http, problem, lang, code, inputs=None):
         response = http.request(ref + path, body, referer=ref)
     except CliError as exc:
         raise CliError(f"{exc} 请求未重发，请先核对站点记录。") from None
-    if not response.get(field):
+    task = str(response.get(field) or "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", task):
         raise CliError("站点未返回判题任务 ID，请检查账号及提交记录。")
-    return check(http, str(response[field]), running)
+    context = execution_context(problem, lang, "run" if running else "submit", code)
+    try:
+        save_task(root, task, context)
+    except sqlite3.Error:
+        raise CliError(
+            f"站点已接收任务 {task}，本地关联保存失败。请核对任务后使用 "
+            f"lc check {task} --kind {context['kind']} 复查，不要再次上传。"
+        ) from None
+    return check(http, task, context=context)

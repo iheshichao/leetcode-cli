@@ -16,7 +16,7 @@ $ lc 预览 随机来一道简单的数组题
 在 macOS 或 Linux 上获取当前开发版，进入项目目录就能试用。以下两条 `./lc` 命令不访问力扣，也不需要登录。
 
 ```bash
-git clone --branch feature/browser-login https://github.com/iheshichao/leetcode-cli.git
+git clone https://github.com/iheshichao/leetcode-cli.git
 cd leetcode-cli
 ./lc
 ./lc 题单
@@ -122,6 +122,26 @@ workspace = "solutions"
 language = "python3"
 ```
 
+### 用 Codex 续做和复习
+
+仓库提供 [leetcode-skill](skills/leetcode-skill/SKILL.md)。首次安装时在项目根目录执行以下命令。已有同名 Skill 时先比对本地改动。
+
+```bash
+mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
+cp -R skills/leetcode-skill "${CODEX_HOME:-$HOME/.codex}/skills/"
+```
+
+Skill 默认使用 `~/workspace/AI/leetcode-cli` 下的虚拟环境。其他安装位置可在启动 Codex 前设置 `LEETCODE_CLI_ROOT` 为项目绝对路径。更新 CLI 源码后，非可编辑安装需重新执行 `python -m pip install .`。
+
+在 Codex 中可以说“继续第 15 题，给我一个提示”“列出还没提交的练习”或“重新做第 15 题，先别给答案”。按题号优先读取本地记录。纯查题或回看不写入，开始练习后由 Codex 调用脚本更新 `solutions/notes/<页面题号>.md` 的摘要、分轮过程、代码与结果。直接运行 CLI 不会自动生成笔记。笔记目录默认由 Git 忽略。
+
+```bash
+.venv/bin/python -IB skills/leetcode-skill/scripts/notes.py list --unfinished
+.venv/bin/python -IB skills/leetcode-skill/scripts/notes.py show 15 --summary
+```
+
+Skill 默认在提交前用当前代码跑本地样例。失败或未校验时先反馈，在线试运行和正式提交都需用户明确要求。学习状态与力扣的通过记录分开维护。更多用法见[解题笔记说明](skills/leetcode-skill/references/notes.md)。
+
 ## 账号与在线判题
 
 ### 浏览器登录
@@ -163,7 +183,9 @@ lc whoami
 
 - `history` 支持 `--page`、`--limit` 和上一页返回的 `--last-key`。会话过期时重新登录。
 - `run` 上传解答和本地样例试运行，可用 `--input` 指定每个参数占一行的力扣输入文件。`submit` 会正式提交源文件，在终端确认后执行。非交互或 JSON 模式必须加 `--yes`。
-- 仅轮询判题状态，不自动重发代码。等待超时后执行 `./lc check <任务ID>`。未取得任务 ID 时先查看提交记录，避免重复提交。
+- 仅轮询判题状态，不自动重发代码。等待超时后在原工作目录执行 `./lc check <任务ID>`。未取得任务 ID 时先查看提交记录，避免重复提交。
+- `test`、`run`、`submit` 的 JSON 包含 `context`，记录页面题号 `id`、`slug`、语言 `lang`、操作 `kind` 及源码摘要 `source_sha256`。`test` 还会返回每个样例的 `args`。在线任务收到 ID 后会将 ID 与上述信息写入工作区的 `.lc.sqlite3`，不在任务表中保存源码或凭据。复查使用原任务的上下文，即使源码已经变化。
+- 没有本地记录的旧任务，如果无法从响应确认判题类型，仅有成功状态码时结果为未校验。知道原操作时可使用 `./lc check <任务ID> --kind run` 或 `--kind submit`。这不会补造源码版本记录。
 
 ## 常见问题
 
@@ -201,6 +223,6 @@ python3 -m unittest discover -s tests -v
 python3 -m pip wheel . --no-deps -w dist
 ```
 
-如已安装 Ruff，可执行 `ruff check lc src tests` 和 `ruff format --check lc src tests`。
+如已安装 Ruff，可执行 `ruff check lc src tests skills` 和 `ruff format --check lc src tests skills`。
 
 欢迎通过 [GitHub Issues](https://github.com/iheshichao/leetcode-cli/issues) 反馈问题。请附上 Python 版本、脱敏后的复现命令、预期结果和实际退出码。不要上传会话文件、完整请求头或含有私人路径的日志。
