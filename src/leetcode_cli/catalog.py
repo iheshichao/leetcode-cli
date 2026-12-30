@@ -42,12 +42,15 @@ class TextParser(HTMLParser):
     def __init__(self):
         super().__init__()
         self.parts = []
+        self.script_starts = []
 
     def handle_starttag(self, tag, attrs):
         if tag in ("br", "p", "pre"):
             self.parts.append("\n")
         elif tag == "li":
             self.parts.append("\n- ")
+        elif tag in ("sup", "sub"):
+            self.script_starts.append((tag, len(self.parts)))
         elif tag == "img":
             image = dict(attrs)
             self.parts.append(f"[图片 {image.get('src') or image.get('alt', '')}]")
@@ -55,6 +58,13 @@ class TextParser(HTMLParser):
     def handle_endtag(self, tag):
         if tag in ("p", "pre", "li"):
             self.parts.append("\n")
+        elif self.script_starts and tag == self.script_starts[-1][0]:
+            _, start = self.script_starts.pop()
+            value = "".join(self.parts[start:]).strip()
+            del self.parts[start:]
+            if value:
+                marker = "^" if tag == "sup" else "_"
+                self.parts.append(marker + (value if value.isalnum() else f"({value})"))
 
     def handle_data(self, data):
         self.parts.append(data)

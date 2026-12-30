@@ -235,14 +235,13 @@ def record_result(root, context, fields, history):
 def discuss(args, fields):
     stage = args.stage
     body = read_input()
-    if stage in ("思路", "提示") and fields["学习状态"] in ("已读题", EMPTY):
-        fields["学习状态"] = "思考中"
-    elif stage == "方案":
-        fields["学习状态"] = "已确定方案"
-    elif stage == "纠错":
-        fields["学习状态"] = "测试中"
+    state = fields["学习状态"]
     if args.review:
         fields["学习状态"] = "待复习"
+    elif stage == "方案" and state in (EMPTY, "已读题", "思考中"):
+        fields["学习状态"] = "已确定方案"
+    elif stage in ("思路", "提示", "纠错") and state in (EMPTY, "已读题"):
+        fields["学习状态"] = "思考中"
     if stage in BRIEF:
         fields[BRIEF[stage]] = " ".join((args.brief or body.splitlines()[0]).split())
     for name, value in (("时间复杂度", args.time), ("空间复杂度", args.space)):

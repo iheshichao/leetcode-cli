@@ -144,6 +144,19 @@ class CommandTests(unittest.TestCase):
         self.responses(self.page)
         self.assertIn("精确匹配", invoke("show", "10", code=1)["error"])
 
+    def test_show_preserves_exponents_and_subscripts_in_constraints_and_hints(self):
+        self.row["translatedContent"] = (
+            "<p>n &lt;= 2 * 10<sup>4</sup></p>"
+            "<p>-10<sup>7</sup> &lt;= a<sub>i</sub> &lt;= 10<sup>7</sup></p>"
+        )
+        self.row["hints"] = ["<p>2<sup><em>n</em> - 1</sup> + 104</p>"]
+        self.responses({"question": self.row}, {"question": self.row})
+        data = invoke("show", "sum-demo")
+        self.assertIn("n <= 2 * 10^4", data["description"])
+        self.assertIn("-10^7 <= a_i <= 10^7", data["description"])
+        self.assertEqual(data["hints"], ["2^(n - 1) + 104"])
+        self.assertIn(data["description"], invoke("show", "sum-demo", as_json=False))
+
     def test_opaque_slug_and_url(self):
         self.row.update(titleSlug="xoh6Oh", questionFrontendId="LCR 001")
         self.item.update(titleSlug="xoh6Oh", frontendQuestionId="LCR 001")
